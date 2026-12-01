@@ -5,10 +5,6 @@ import {
   fetchNearbyTransitPlaces,
   type PlaceTransitHub,
 } from "./googlePlaces";
-import {
-  analyzeWalkElevation,
-  type WalkElevationStats,
-} from "./elevation";
 import { decodeGooglePolyline } from "./polyline";
 
 export type TransitStepMode = "WALK" | "BUS" | "SUBWAY" | "TRANSIT";
@@ -21,8 +17,6 @@ export interface TransitStep {
   lineName?: string;
   /** Geometria do passo (Google polyline) — WALK + BUS/SUBWAY no mapa. */
   coordinates?: [number, number][];
-  /** Só WALK: subida/descida e íngreme (Elevation API). */
-  elevation?: WalkElevationStats;
 }
 
 /** Cor do traçado no mapa (estilo multimodal). */
@@ -61,7 +55,6 @@ export interface WalkPathSegment {
   coordinates: [number, number][];
   distanceMeters: number;
   durationMinutes: number;
-  elevation?: WalkElevationStats;
 }
 
 export interface TransitRouteResult {
@@ -74,11 +67,9 @@ export interface TransitRouteResult {
   summary: string;
   /** Rótulo curto estilo Maps: "Ônibus 175P-10 · 22 min" */
   optionLabel?: string;
-  /**
-   * Trechos WALK/Caminhe separados (para elevação sem interpolar o vão do metrô).
-   */
+  /** Trechos WALK/Caminhe separados (sem interpolar o vão do metrô). */
   walkSegments: WalkPathSegment[];
-  /** Flatten só para compat — preferir walkSegments no gráfico. */
+  /** Flatten só para compat — preferir walkSegments. */
   walkCoordinates: [number, number][];
   walkDistanceMeters: number;
 }
@@ -117,10 +108,7 @@ function formatWalkTo(place: string, minutes: number): string {
   return `Caminhe ${minutes} min até ${place}`;
 }
 
-/**
- * Um segmento por passo WALK (Caminhe) do Google — elevação por trecho,
- * sem interpolar o vão do metrô/ônibus.
- */
+/** Um segmento por passo WALK (Caminhe) do Google — sem interpolar metrô/ônibus. */
 function extractWalkPaths(steps: TransitStep[]): {
   walkSegments: WalkPathSegment[];
   walkCoordinates: [number, number][];
@@ -154,7 +142,6 @@ function extractWalkPaths(steps: TransitStep[]): {
       coordinates: coords,
       distanceMeters,
       durationMinutes: step.durationMinutes,
-      elevation: step.elevation,
     });
     for (const c of coords) {
       const prev = walkCoordinates[walkCoordinates.length - 1];
@@ -164,49 +151,6 @@ function extractWalkPaths(steps: TransitStep[]): {
   }
 
   return { walkSegments, walkCoordinates, walkDistanceMeters };
-}
-
-/** Anexa Elevation API a cada passo WALK (e espelha em walkSegments). */
-export async function enrichRouteWithWalkElevation(
-  apiKey: string,
-  route: TransitRouteResult
-): Promise<TransitRouteResult> {
-  const steps = await Promise.all(
-    route.steps.map(async (step) => {
-      if (
-        step.mode !== "WALK" ||
-        !step.coordinates ||
-        step.coordinates.length < 2
-      ) {
-        return step;
-      }
-      try {
-        const elevation = await analyzeWalkElevation(apiKey, step.coordinates);
-        return elevation ? { ...step, elevation } : step;
-      } catch (err) {
-        console.warn("Elevation API falhou num trecho a pé:", err);
-        return step;
-      }
-    })
-  );
-  const { walkSegments, walkCoordinates, walkDistanceMeters } =
-    extractWalkPaths(steps);
-  return {
-    ...route,
-    steps,
-    walkSegments,
-    walkCoordinates,
-    walkDistanceMeters,
-  };
-}
-
-export async function enrichRoutesWithWalkElevation(
-  apiKey: string,
-  routes: TransitRouteResult[]
-): Promise<TransitRouteResult[]> {
-  return Promise.all(
-    routes.map((r) => enrichRouteWithWalkElevation(apiKey, r))
-  );
 }
 
 type Hub = {
@@ -391,10 +335,7 @@ async function fetchMapboxWalkCoords(
   };
 }
 
-/**
- * Heurística multimodal. Elevação usa só caminhadas origem↔hub e hub↔destino
- * (nunca o metrô/ônibus nem o a pé porta-a-porta completo).
- */
+/** Heurística multimodal local (fallback se Google Routes falhar). */
 export async function buildFallbackTransitRoute(
   originLat: number,
   originLng: number,

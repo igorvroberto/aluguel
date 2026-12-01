@@ -1,9 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isElevationApiEnabled } from "@/lib/elevation";
 import {
   buildFallbackTransitRoute,
-  enrichRouteWithWalkElevation,
-  enrichRoutesWithWalkElevation,
   fetchGoogleTransitRoutes,
   type TripDirection,
 } from "@/lib/transit";
@@ -46,18 +43,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const withElevation = isElevationApiEnabled();
-
     try {
-      const rawRoutes = await fetchGoogleTransitRoutes(
+      const routes = await fetchGoogleTransitRoutes(
         apiKey,
         lat,
         lng,
         direction
       );
-      const routes = withElevation
-        ? await enrichRoutesWithWalkElevation(apiKey, rawRoutes)
-        : rawRoutes;
       return NextResponse.json({
         ok: true,
         routes,
@@ -69,16 +61,13 @@ export async function POST(req: NextRequest) {
       });
     } catch (err) {
       console.warn("Google TRANSIT falhou, fallback local:", err);
-      const raw = await buildFallbackTransitRoute(
+      const route = await buildFallbackTransitRoute(
         lat,
         lng,
         direction,
         mapboxToken,
         apiKey
       );
-      const route = withElevation
-        ? await enrichRouteWithWalkElevation(apiKey, raw)
-        : raw;
       return NextResponse.json({
         ok: true,
         routes: [route],
