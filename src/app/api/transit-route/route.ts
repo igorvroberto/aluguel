@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isElevationApiEnabled } from "@/lib/elevation";
 import {
   buildFallbackTransitRoute,
   enrichRouteWithWalkElevation,
@@ -45,6 +46,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const withElevation = isElevationApiEnabled();
+
     try {
       const rawRoutes = await fetchGoogleTransitRoutes(
         apiKey,
@@ -52,7 +55,9 @@ export async function POST(req: NextRequest) {
         lng,
         direction
       );
-      const routes = await enrichRoutesWithWalkElevation(apiKey, rawRoutes);
+      const routes = withElevation
+        ? await enrichRoutesWithWalkElevation(apiKey, rawRoutes)
+        : rawRoutes;
       return NextResponse.json({
         ok: true,
         routes,
@@ -71,7 +76,9 @@ export async function POST(req: NextRequest) {
         mapboxToken,
         apiKey
       );
-      const route = await enrichRouteWithWalkElevation(apiKey, raw);
+      const route = withElevation
+        ? await enrichRouteWithWalkElevation(apiKey, raw)
+        : raw;
       return NextResponse.json({
         ok: true,
         routes: [route],

@@ -113,14 +113,21 @@ function thinPath(
   return out;
 }
 
+/** Google Elevation API — off por padrão (custo alto: ~$5/1k requests). */
+export function isElevationApiEnabled(): boolean {
+  return (process.env.ENABLE_ELEVATION_API || "").trim() === "1";
+}
+
 /**
  * Elevação ao longo do path via Google Elevation API (`path` + `samples`).
  * coordinates: [lng, lat][].
+ * Só chama a API se ENABLE_ELEVATION_API=1.
  */
 export async function fetchPathElevations(
   apiKey: string,
   coordinates: [number, number][]
 ): Promise<{ points: [number, number][]; elevations: number[] }> {
+  if (!isElevationApiEnabled()) return { points: [], elevations: [] };
   if (coordinates.length < 2) return { points: [], elevations: [] };
 
   const line = turf.lineString(coordinates);
